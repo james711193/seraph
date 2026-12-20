@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Wheelie Life</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#0f172a;font-family:sans-serif;color:#f8fafc}
+canvas{display:block;width:100%;height:100%;position:fixed;inset:0;z-index:1}
+#hud{position:fixed;top:12px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;font-weight:700;z-index:5}
+.box{background:rgba(15,23,42,.82);border:1px solid #334155;border-radius:10px;padding:8px 12px}
+.big{font-size:20px;color:#38bdf8}
+.sub{font-size:12px;color:#cbd5e1}
+#swapBtn{pointer-events:auto;margin-top:6px;background:#334155;color:#f8fafc;border:1px solid #64748b;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:50;background:rgba(2,6,23,.5)}
+#card{background:#0f172a;border:2px solid #334155;border-radius:14px;padding:20px;text-align:center;max-width:380px;width:92%}
+#card h1{font-size:24px;margin-bottom:4px}
+#jsStatus{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:#7f1d1d;color:#fecaca;margin-bottom:8px}
+#jsStatus.ok{background:#14532d;color:#bbf7d0}
+#card p{font-size:13px;color:#cbd5e1;margin-bottom:12px}
+#bikes{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:14px}
+.bikeOpt{flex:1 1 30%;background:#1e293b;color:#cbd5e1;border:2px solid #334155;border-radius:10px;padding:8px 4px;font-size:12px;font-weight:700;cursor:pointer}
+.bikeOpt.active{border-color:#22c55e;color:#f8fafc;background:#0f291e}
+#startBtn{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px;font-size:16px;font-weight:800;width:100%;cursor:pointer}
+#controls{position:fixed;bottom:14px;left:14px;right:14px;display:flex;justify-content:space-between;pointer-events:none;z-index:20}
+.btn{pointer-events:auto;width:120px;height:52px;border-radius:10px;background:#1e293b;color:#f8fafc;border:2px solid #475569;font-weight:700;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div class="box"><div class="big" id="dist">0 m</div><div class="sub" id="best">Best: 0 m</div></div>
+  <div class="box" style="text-align:right">
+    <div class="big" id="deg">0 deg</div>
+    <div class="sub" id="mph">0 / 30 mph</div>
+    <button id="swapBtn" type="button">Bike: Ridstar (30 mph)</button>
+  </div>
+</div>
+<div id="overlay">
+  <div id="card">
+    <h1 id="title">Wheelie Life</h1>
+    <div id="jsStatus">JS: OFF</div>
+    <p id="msg">Pick a bike. Hold Space, Up, W, or GAS to lift. Tap Down, S, or BRAKE to balance.</p>
+    <div id="bikes">
+      <button type="button" class="bikeOpt active" id="b0">Ridstar<br>30 mph</button>
+      <button type="button" class="bikeOpt" id="b1">Surron LB<br>48 mph</button>
+      <button type="button" class="bikeOpt" id="b2">Dirt 110<br>38 mph</button>
+      <button type="button" class="bikeOpt" id="b3">Stark Varg<br>110 mph</button>
+      <button type="button" class="bikeOpt" id="b4">Jetson<br>300 mph</button>
+    </div>
+    <button id="startBtn" type="button">Start Ride</button>
+  </div>
+</div>
+<div id="controls">
+  <button class="btn" id="brakeBtn" type="button">BRAKE (S)</button>
+  <button class="btn" id="gasBtn" type="button">GAS (W)</button>
+</div>
+<script>
+const B=[
+  {n:"Ridstar",mph:30,col:"#22c55e",r:"#38bdf8",lift:2.35,g:1.42,a:9.5,w:24,l:102},
+  {n:"Surron LB",mph:48,col:"#06b6d4",r:"#f43f5e",lift:2.85,g:1.5,a:13.5,w:27,l:112},
+  {n:"Dirt 110",mph:38,col:"#f97316",r:"#facc15",lift:2.1,g:1.32,a:10.5,w:24,l:102},
+  {n:"Stark Varg",mph:110,col:"#ef4444",r:"#f8fafc",lift:3.05,g:1.55,a:26,w:28,l:116},
+  {n:"Jetson",mph:300,col:"#a855f7",r:"#22d3ee",lift:3.15,g:1.52,a:62,w:18,l:82}
+];
+const $=id=>document.getElementById(id),c=$("c"),ctx=c.getContext("2d");
+$("jsStatus").textContent="JS: ON";$("jsStatus").className="ok";
+let bi=0,best=0,on=false,ang=0,vel=0,spd=6,road=0,run=0,spin=0,prev=Date.now(),gas=false,brk=false;
+const topMs=b=>b.mph/2.237;
+function pick(i){
+  bi=((i%B.length)+B.length)%B.length;
+  for(let k=0;k<B.length;k++)$("b"+k).className=k===bi?"bikeOpt active":"bikeOpt";
+  $("swapBtn").textContent="Bike: "+B[bi].n+" ("+B[bi].mph+" mph)";
+  $("mph").textContent=Math.round(spd*2.237)+" / "+B[bi].mph+" mph";
+}
+function start(){
+  ang=0.08;vel=0;spd=Math.min(8,topMs(B[bi])*0.5);run=0;on=true;
+  $("overlay").style.display="none";prev=Date.now();
+}
+function crash(){
+  on=false;gas=false;brk=false;
+  if(run>best)best=Math.floor(run);
+  $("title").textContent="Looped Out!";
+  $("msg").textContent=B[bi].n+" - "+Math.floor(run)+" m | Best: "+best+" m";
+  $("startBtn").textContent="Ride Again";
+  $("overlay").style.display="flex";
+}
+for(let k=0;k<B.length;k++)$("b"+k).onclick=()=>pick(k);
+$("swapBtn").onclick=()=>pick(bi+1);
+$("startBtn").onclick=start;
+const fit=()=>{c.width=innerWidth||800;c.height=innerHeight||500;};
+onresize=fit;fit();
+onkeydown=e=>{
+  if(["ArrowUp","KeyW","Space"].includes(e.code)){e.preventDefault();gas=true;}
+  if(["ArrowDown","KeyS","KeyA"].includes(e.code)){e.preventDefault();brk=true;}
+  if(e.code==="KeyB")pick(bi+1);
+  if(e.code==="KeyR"&&!on)start();
+};
+onkeyup=e=>{
+  if(["ArrowUp","KeyW","Space"].includes(e.code))gas=false;
+  if(["ArrowDown","KeyS","KeyA"].includes(e.code))brk=false;
+};
+const bind=(id,g)=>{
+  const el=$(id);
+  el.onpointerdown=e=>{e.preventDefault();if(g)gas=true;else brk=true;};
+  el.onpointerup=el.onpointercancel=el.onpointerleave=()=>{if(g)gas=false;else brk=false;};
+};
+bind("gasBtn",true);bind("brakeBtn",false);
+function whl(x,y,r){
+  ctx.save();ctx.translate(x,y);ctx.rotate(spin);
+  ctx.beginPath();ctx.arc(0,0,r,0,6.283);ctx.fillStyle="#0b1120";ctx.fill();
+  ctx.lineWidth=6;ctx.strokeStyle="#334155";ctx.stroke();
+  ctx.strokeStyle="#94a3b8";ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(-r+5,0);ctx.lineTo(r-5,0);ctx.moveTo(0,-r+5);ctx.lineTo(0,r-5);ctx.stroke();
+  ctx.restore();
+}
+function tick(){
+  const now=Date.now(),dt=Math.min(0.05,Math.max(0.001,(now-prev)/1000)),b=B[bi],tm=topMs(b);
+  prev=now;
+  if(on){
+    spd=gas?Math.min(tm,spd+b.a*dt):Math.max(3,spd-Math.max(3.2,tm*0.12)*dt);
+    if(brk){spd=Math.max(2.5,spd-Math.max(11,tm*0.25)*dt);vel-=3.2*dt;}
+    if(gas)vel+=b.lift*dt;
+    vel+=(ang<1.02?-b.g:1.15*(ang-0.67))*dt;
+    vel*=Math.pow(0.28,dt);ang+=vel*dt;
+    if(ang<0){ang=0;vel=0;run=0;}
+    if(ang>1.48)crash();else{
+      const step=spd*dt,deg=ang*57.2958;
+      road+=step;spin+=step*0.25;
+      if(deg>=12){run+=step;if(run>best)best=Math.floor(run);}
+      $("dist").textContent=Math.floor(run)+" m";
+      $("best").textContent="Best: "+best+" m";
+      $("deg").textContent=Math.round(deg)+" deg";
+      $("mph").textContent=Math.round(spd*2.237)+" / "+b.mph+" mph";
+    }
+  }
+  const w=c.width,h=c.height,gy=h*0.76,off=(road*26)%120;
+  ctx.fillStyle="#1e3a5f";ctx.fillRect(0,0,w,gy);
+  ctx.fillStyle="#1f2937";ctx.fillRect(0,gy,w,h-gy);
+  ctx.fillStyle="#facc15";
+  for(let x=-off;x<w+120;x+=120)ctx.fillRect(x,gy+32,56,6);
+  ctx.save();ctx.translate(w*0.34,gy-b.w);ctx.rotate(-ang);
+  whl(0,0,b.w);whl(b.l,0,b.w);
+  ctx.strokeStyle=b.col;ctx.lineWidth=7;ctx.lineCap="round";
+  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(b.l*0.4,-26);ctx.lineTo(b.l*0.81,-42);ctx.lineTo(b.l,0);ctx.stroke();
+  ctx.strokeStyle="#e2e8f0";ctx.lineWidth=6;
+  ctx.beginPath();ctx.moveTo(14,-30);ctx.lineTo(b.l*0.43,-30);ctx.stroke();
+  ctx.strokeStyle=b.r;ctx.lineWidth=8;
+  ctx.beginPath();ctx.moveTo(28,-32);ctx.lineTo(36,-74);ctx.lineTo(b.l*0.74,-60);ctx.stroke();
+  ctx.beginPath();ctx.arc(40,-88,12,0,6.283);ctx.fillStyle="#f8fafc";ctx.fill();
+  ctx.restore();
+  requestAnimationFrame(tick);
+}
+pick(0);requestAnimationFrame(tick);
+</script>
+</body>
+</html>
