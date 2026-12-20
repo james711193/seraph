@@ -216,32 +216,41 @@ function tick(){
 const now=Date.now(),dt=Math.min(0.05,Math.max(0.001,(now-prev)/1000)),b=B[bi],tm=topMs(b);
 prev=now;
 if(on){
-spd=gas?Math.min(tm,spd+b.adt):Math.max(3,spd-Math.max(3.2,tm0.12)dt);
-if(brk){spd=Math.max(2.5,spd-Math.max(11,tm0.25)dt);vel-=3.2dt;}
-if(gas)vel+=b.liftdt;
-vel+=(ang<1.02?-b.g:1.15(ang-0.67))dt;
-vel=Math.pow(0.28,dt);ang+=veldt;
-if(ang<0){ang=0;vel=0;run=0;}
-if(ang>1.48)crash();else{
-const step=spddt,deg=ang57.2958;
-road+=step;spin+=step0.25;
+    spd=gas?Math.min(tm,spd+b.a*dt):Math.max(3,spd-Math.max(3.2,tm*0.12)*dt);
+    if(brk){spd=Math.max(2.5,spd-Math.max(11,tm*0.25)*dt);vel-=3.2*dt;}
+    if(gas)vel+=b.lift*dt;
+    vel+=(ang<1.02?-b.g:1.15*(ang-0.67))*dt;
+    vel*=Math.pow(0.28,dt);ang+=vel*dt;
+    if(ang<0){ang=0;vel=0;run=0;}
+    if(ang>1.48)crash();else{
+      const step=spd*dt,deg=ang*57.2958;
+      road+=step;spin+=step*0.25;
 if(deg>=12){run+=step;if(run>best)best=Math.floor(run);}
 $("dist").textContent=Math.floor(run)+" m";
 $("best").textContent="Best: "+best+" m";
 $("deg").textContent=Math.round(deg)+" deg";
-$("mph").textContent=Math.round(spd2.237)+" / "+b.mph+" mph";
+$("mph").textContent=Math.round(spd*2.237)+" / "+b.mph+" mph";
 }
 }
-const w=c.width,h=c.height,gy=h0.76,off=(road26)%120;
+const w=c.width,h=c.height,gy=h*0.76,off=(road*26)%120;
 const sky=ctx.createLinearGradient(0,0,0,gy);
 sky.addColorStop(0,"#0f172a");sky.addColorStop(0.65,"#1e3a5f");sky.addColorStop(1,"#f97316");
 ctx.fillStyle=sky;ctx.fillRect(0,0,w,gy);
 ctx.fillStyle="#1f2937";ctx.fillRect(0,gy,w,h-gy);
 ctx.fillStyle="#475569";ctx.fillRect(0,gy,w,4);
 ctx.fillStyle="#facc15";
-for(let x=-off;x<w+120;x+=120)ctx.fillRect(x,gy+32,56,6);ctx.save();ctx.translate(w0.34,gy-b.w);ctx.rotate(-ang);
-whl(0,0,b);whl(b.l,0,b);drawBike(b);ctx.restore();
+for(let x=-off;x<w+120;x+=120)ctx.fillRect(x,gy+32,56,6);
+ctx.save();
+ctx.translate(w*0.34,gy-b.w);
+ctx.rotate(-ang);
+whl(0,0,b);
+whl(b.l,0,b);
+drawBike(b);
+ctx.restore();
 requestAnimationFrame(tick);
 }
-pick(0);requestAnimationFrame(tick);
-
+pick(0);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
