@@ -1,228 +1,132 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Texas Hold'em Poker</title>
-  <style>
-    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
-    body { margin: 0; min-height: 100vh; background: #0b2e1e; color: #f4f7f5; display: flex; justify-content: center; align-items: center; padding: 12px; }
-    .table { width: 100%; max-width: 700px; background: #135436; border: 8px solid #4a2e19; border-radius: 26px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
-    .row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-    .badge { background: rgba(0,0,0,0.35); padding: 6px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; }
-    .cards { display: flex; gap: 8px; justify-content: center; min-height: 84px; flex-wrap: wrap; }
-    .card { width: 56px; height: 82px; background: #fff; color: #14181f; border-radius: 8px; display: flex; flex-direction: column; justify-content: space-between; padding: 6px; font-weight: 800; font-size: 17px; }
-    .card.red { color: #c81e1e; }
-    .card.back { background: #1d4ed8; border: 2px solid #fff; }
-    .suit { align-self: center; font-size: 24px; line-height: 1; }
-    .center { text-align: center; }
-    .status { min-height: 22px; font-size: 15px; font-weight: 600; color: #fde68a; margin-top: 6px; }
-    .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-    button { border: none; border-radius: 10px; padding: 10px 16px; font-size: 14px; font-weight: 700; cursor: pointer; color: #fff; }
-    button:disabled { opacity: 0.4; cursor: not-allowed; }
-    .fold { background: #dc2626; }
-    .call { background: #16a34a; }
-    .raise { background: #d97706; }
-    .next { background: #7c3aed; }
-    .guide { background: #0284c7; }
-    .sheet { display: none; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.2); border-radius: 14px; padding: 12px; font-size: 13px; }
-    .sheet.open { display: block; }
-    .sheet-item { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
-    .sheet-item:last-child { border-bottom: none; }
-    .sheet-ex { color: #fde68a; font-weight: 600; white-space: nowrap; }
-  </style>
-</head>
-<body>
-  <main class="table">
-    <div class="row">
-      <div class="badge">Bot: $<span id="botChips">1000</span></div>
-      <div class="badge" id="botLabel">Bot</div>
-    </div>
-    <div class="cards" id="botCards"></div>
-    <div class="center">
-      <div class="badge" style="display:inline-block;margin-bottom:8px;">Pot: $<span id="pot">0</span> | Blinds: $10/$20</div>
-      <div class="cards" id="boardCards"></div>
-      <div class="status" id="status">Press New Hand to deal.</div>
-    </div>
-    <div class="cards" id="playerCards"></div>
-    <div class="row">
-      <div class="badge">You: $<span id="playerChips">1000</span></div>
-      <div class="badge" id="playerLabel">You</div>
-    </div>
-    <div class="controls">
-      <button class="fold" id="foldBtn" type="button" onclick="onFold()" disabled>Fold</button>
-      <button class="call" id="callBtn" type="button" onclick="onCall()" disabled>Check</button>
-      <button class="raise" id="raiseBtn" type="button" onclick="onRaise()" disabled>Raise $40</button>
-      <button class="next" id="newHandBtn" type="button" onclick="startHand()">New Hand</button>
-      <button class="guide" id="sheetBtn" type="button" onclick="toggleSheet()">Hands</button>
-    </div>
-    <section class="sheet" id="handSheet">
-      <div class="sheet-item"><span><strong>1. Royal Flush</strong> — A-K-Q-J-10, same suit</span><span class="sheet-ex">A♦ K♦ Q♦ J♦ 10♦</span></div>
-      <div class="sheet-item"><span><strong>2. Straight Flush</strong> — 5 in a row, same suit</span><span class="sheet-ex">9♠ 8♠ 7♠ 6♠ 5♠</span></div>
-      <div class="sheet-item"><span><strong>3. Four of a Kind</strong> — 4 matching ranks</span><span class="sheet-ex">Q♠ Q♥ Q♦ Q♣ 4♠</span></div>
-      <div class="sheet-item"><span><strong>4. Full House</strong> — 3 of a kind + a pair</span><span class="sheet-ex">J♠ J♥ J♦ 8♣ 8♠</span></div>
-      <div class="sheet-item"><span><strong>5. Flush</strong> — Any 5 cards, same suit</span><span class="sheet-ex">K♥ 10♥ 7♥ 4♥ 2♥</span></div>
-      <div class="sheet-item"><span><strong>6. Straight</strong> — 5 in a row (A-2-3-4-5 counts)</span><span class="sheet-ex">8♣ 7♦ 6♠ 5♥ 4♣</span></div>
-      <div class="sheet-item"><span><strong>7. Three of a Kind</strong> — 3 matching ranks</span><span class="sheet-ex">7♠ 7♥ 7♦ K♣ 3♠</span></div>
-      <div class="sheet-item"><span><strong>8. Two Pair</strong> — 2 different pairs</span><span class="sheet-ex">10♠ 10♦ 5♣ 5♥ A♠</span></div>
-      <div class="sheet-item"><span><strong>9. One Pair</strong> — 2 matching ranks</span><span class="sheet-ex">9♥ 9♣ K♦ 6♠ 2♥</span></div>
-      <div class="sheet-item"><span><strong>10. High Card</strong> — Highest single card</span><span class="sheet-ex">A♣ J♦ 8♠ 5♥ 3♣</span></div>
-    </section>
-  </main>
-  <script>
-    const SUITS = "♠,♥,♦,♣".split(",");
-    const RANKS = "2,3,4,5,6,7,8,9,10,11,12,13,14".split(",").map(Number);
-    const FACE = new Map([[11, "J"], [12, "Q"], [13, "K"], [14, "A"]]);
-    const NAMES = "High Card|One Pair|Two Pair|Three of a Kind|Straight|Flush|Full House|Four of a Kind|Straight Flush|Royal Flush".split("|");
+      byId("botCards").innerHTML = "";
+      byId("boardCards").innerHTML = "";
+      byId("playerCards").innerHTML = "";
+      game.bot.forEach((c) => byId("botCards").appendChild(drawCard(c, !showBot)));
+      game.board.forEach((c) => byId("boardCards").appendChild(drawCard(c, false)));
+      game.player.forEach((c) => byId("playerCards").appendChild(drawCard(c, false)));
 
-    const game = {
-      deck: new Array(),
-      player: new Array(),
-      bot: new Array(),
-      board: new Array(),
-      pChips: 1000,
-      bChips: 1000,
-      pot: 0,
-      pBet: 0,
-      bBet: 0,
-      stage: "idle",
-      pSmall: true
-    };
-
-    function byId(id) {
-      return document.getElementById(id);
+      const active = game.stage !== "idle" && game.stage !== "done";
+      const toCall = Math.max(0, game.bBet - game.pBet);
+      byId("foldBtn").disabled = !active;
+      byId("callBtn").disabled = !active;
+      byId("callBtn").textContent = toCall > 0 ? "Call $" + Math.min(toCall, game.pChips) : "Check";
+      byId("raiseBtn").disabled = !active || game.pChips <= toCall;
+      byId("newHandBtn").disabled = active;
+      byId("playerLabel").textContent = game.player.length === 2
+        ? "You: " + NAMES.at(bestHand(game.player.concat(game.board)).cat)
+        : "You";
+      byId("botLabel").textContent = (showBot && game.bot.length === 2)
+        ? "Bot: " + NAMES.at(bestHand(game.bot.concat(game.board)).cat)
+        : "Bot";
     }
 
-    function toggleSheet() {
-      byId("handSheet").classList.toggle("open");
-    }
-
-    function makeDeck() {
-      const d = new Array();
-      for (const suit of SUITS) {
-        for (const rank of RANKS) {
-          d.push({ rank: rank, suit: suit });
-        }
+    function startHand() {
+      if (game.pChips <= 0 || game.bChips <= 0) {
+        game.pChips = 1000;
+        game.bChips = 1000;
       }
-      for (let i = d.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const tmp = d.at(i);
-        d.splice(i, 1, d.at(j));
-        d.splice(j, 1, tmp);
-      }
-      return d;
-    }
-
-    function drawCard(c, hide) {
-      const el = document.createElement("div");
-      if (hide) {
-        el.className = "card back";
-        return el;
-      }
-      el.className = (c.suit === "♥" || c.suit === "♦") ? "card red" : "card";
-      const rankLabel = FACE.has(c.rank) ? FACE.get(c.rank) : String(c.rank);
-      el.innerHTML = "<span>" + rankLabel + "</span><span class='suit'>" + c.suit + "</span>";
-      return el;
-    }
-
-    function straightHigh(desc) {
-      const list = desc.includes(14) ? desc.concat(1) : desc;
-      let run = 1;
-      for (let i = 1; i < list.length; i++) {
-        if (list.at(i - 1) - 1 === list.at(i)) {
-          run++;
-          if (run >= 5) return list.at(i - 4);
-        } else {
-          run = 1;
-        }
-      }
-      return 0;
-    }
-
-    function bestHand(cards) {
-      if (cards.length < 5) {
-        const rs = cards.map((c) => c.rank).sort((a, b) => b - a);
-        const pair = rs.length >= 2 && rs.at(0) === rs.at(1);
-        return { cat: pair ? 1 : 0, tie: rs };
-      }
-      const counts = new Map();
-      const bySuit = new Map();
-      for (const c of cards) {
-        counts.set(c.rank, (counts.get(c.rank) || 0) + 1);
-        if (!bySuit.has(c.suit)) {
-          bySuit.set(c.suit, new Array());
-        }
-        bySuit.get(c.suit).push(c.rank);
-      }
-      const uniq = Array.from(counts.keys()).sort((a, b) => b - a);
-      let flush = null;
-      for (const ranks of bySuit.values()) {
-        if (ranks.length >= 5) {
-          flush = Array.from(new Set(ranks)).sort((a, b) => b - a);
-          break;
-        }
-      }
-      if (flush) {
-        const sf = straightHigh(flush);
-        if (sf) return { cat: sf === 14 ? 9 : 8, tie: Array.of(sf) };
-      }
-      const groups = uniq
-        .map((r) => ({ r: r, n: counts.get(r) }))
-        .sort((a, b) => b.n - a.n || b.r - a.r);
-      const g0 = groups.at(0);
-      const g1 = groups.at(1);
-      if (g0.n === 4) {
-        return { cat: 7, tie: Array.of(g0.r, uniq.find((r) => r !== g0.r)) };
-      }
-      if (g0.n === 3 && g1 && g1.n >= 2) {
-        return { cat: 6, tie: Array.of(g0.r, g1.r) };
-      }
-      if (flush) {
-        return { cat: 5, tie: flush.slice(0, 5) };
-      }
-      const st = straightHigh(uniq);
-      if (st) {
-        return { cat: 4, tie: Array.of(st) };
-      }
-      if (g0.n === 3) {
-        return { cat: 3, tie: Array.of(g0.r).concat(uniq.filter((r) => r !== g0.r).slice(0, 2)) };
-      }
-      if (g0.n === 2 && g1 && g1.n === 2) {
-        const hi = Math.max(g0.r, g1.r);
-        const lo = Math.min(g0.r, g1.r);
-        return { cat: 2, tie: Array.of(hi, lo, uniq.find((r) => r !== hi && r !== lo)) };
-      }
-      if (g0.n === 2) {
-        return { cat: 1, tie: Array.of(g0.r).concat(uniq.filter((r) => r !== g0.r).slice(0, 3)) };
-      }
-      return { cat: 0, tie: uniq.slice(0, 5) };
-    }
-
-    function compareHands(a, b) {
-      if (a.cat !== b.cat) return a.cat - b.cat;
-      const len = Math.max(a.tie.length, b.tie.length);
-      for (let i = 0; i < len; i++) {
-        const d = (a.tie.at(i) || 0) - (b.tie.at(i) || 0);
-        if (d !== 0) return d;
-      }
-      return 0;
-    }
-
-    function pay(who, amt) {
-      if (who === "p") {
-        const n = Math.min(amt, game.pChips);
-        game.pChips -= n;
-        game.pBet += n;
-        game.pot += n;
+      game.deck = makeDeck();
+      game.player = Array.of(game.deck.pop(), game.deck.pop());
+      game.bot = Array.of(game.deck.pop(), game.deck.pop());
+      game.board = new Array();
+      game.pot = 0;
+      game.pBet = 0;
+      game.bBet = 0;
+      game.stage = "preflop";
+      if (game.pSmall) {
+        pay("p", 10);
+        pay("b", 20);
+        byId("status").textContent = "Pre-flop: You posted $10 small blind.";
       } else {
-        const n = Math.min(amt, game.bChips);
-        game.bChips -= n;
-        game.bBet += n;
-        game.pot += n;
+        pay("b", 10);
+        pay("p", 20);
+        byId("status").textContent = "Pre-flop: You posted $20 big blind.";
       }
+      game.pSmall = !game.pSmall;
+      render(false);
     }
 
-    function render(showBot) {
-      byId("playerChips").textContent = game.pChips;
-      byId("botChips").textContent = game.bChips;
-      byId("pot").textContent = game.pot;
+    function nextStreet() {
+      game.pBet = 0;
+      game.bBet = 0;
+      if (game.stage === "preflop") {
+        game.board.push(game.deck.pop(), game.deck.pop(), game.deck.pop());
+        game.stage = "flop";
+        byId("status").textContent = "Flop dealt.";
+      } else if (game.stage === "flop") {
+        game.board.push(game.deck.pop());
+        game.stage = "turn";
+        byId("status").textContent = "Turn dealt.";
+      } else if (game.stage === "turn") {
+        game.board.push(game.deck.pop());
+        game.stage = "river";
+        byId("status").textContent = "River dealt.";
+      } else {
+        game.stage = "done";
+        const ph = bestHand(game.player.concat(game.board));
+        const bh = bestHand(game.bot.concat(game.board));
+        const cmp = compareHands(ph, bh);
+        if (cmp > 0) {
+          game.pChips += game.pot;
+          byId("status").textContent = "You win $" + game.pot + " with " + NAMES.at(ph.cat) + "!";
+        } else if (cmp < 0) {
+          game.bChips += game.pot;
+          byId("status").textContent = "Bot wins $" + game.pot + " with " + NAMES.at(bh.cat) + ".";
+        } else {
+          const half = Math.floor(game.pot / 2);
+          game.pChips += half;
+          game.bChips += game.pot - half;
+          byId("status").textContent = "Split pot (" + NAMES.at(ph.cat) + ").";
+        }
+        game.pot = 0;
+        render(true);
+        return;
+      }
+      render(false);
+    }
+
+    function botTurn(raised) {
+      const strength = bestHand(game.bot.concat(game.board)).cat + Math.random() * 0.85;
+      const toCall = Math.max(0, game.pBet - game.bBet);
+      if (raised && toCall > 0 && strength < 0.7 && Math.random() < 0.45) {
+        game.pChips += game.pot;
+        game.pot = 0;
+        game.stage = "done";
+        byId("status").textContent = "Bot folded. You win!";
+        render(true);
+        return;
+      }
+      if (toCall > 0) pay("b", toCall);
+      if (!raised && strength > 2.4 && game.bChips >= 40) {
+        pay("b", 40);
+        byId("status").textContent = "Bot raised $40!";
+        render(false);
+        return;
+      }
+      nextStreet();
+    }
+
+    function onFold() {
+      game.bChips += game.pot;
+      game.pot = 0;
+      game.stage = "done";
+      byId("status").textContent = "You folded. Bot wins the pot.";
+      render(true);
+    }
+
+    function onCall() {
+      const toCall = Math.max(0, game.bBet - game.pBet);
+      if (toCall > 0) pay("p", toCall);
+      botTurn(false);
+    }
+
+    function onRaise() {
+      const toCall = Math.max(0, game.bBet - game.pBet);
+      pay("p", toCall + 40);
+      botTurn(true);
+    }
+
+    render(false);
+  </script>
+</body>
+</html>
