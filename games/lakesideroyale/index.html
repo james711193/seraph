@@ -1,0 +1,529 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lakeside Royale</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#172b20;color:white;font-family:Arial;overflow:hidden}
+canvas{display:block}
+#hud{position:fixed;top:12px;left:12px;background:#101cdd;padding:14px;border-radius:12px;line-height:1.8;pointer-events:none}
+#right{position:fixed;top:12px;right:12px;background:#101cdd;padding:14px;border-radius:12px;text-align:right}
+#help{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#101cdd;padding:12px;border-radius:10px;font-size:13px;white-space:nowrap}
+#overlay{position:fixed;inset:0;background:#07120eeF;display:flex;align-items:center;justify-content:center;text-align:center;z-index:5}
+.card{background:#20392d;padding:35px;border-radius:20px;border:2px solid #65d98c;width:min(90%,500px)}
+h1{font-size:clamp(40px,8vw,65px);color:#86efac;margin:0}
+button{background:#22c55e;border:0;border-radius:12px;padding:16px 35px;font-size:22px;font-weight:bold;cursor:pointer}
+button:hover{background:#86efac}
+p{color:#d1fae5;line-height:1.5}
+@media(max-width:650px){#help{white-space:normal;width:95%;font-size:10px;text-align:center}#hud,#right{font-size:12px}}
+</style>
+</head>
+<body>
+
+<div id="hud">
+<b>LAKESIDE ROYALE</b><br>
+❤️ Health: <span id="hp">100</span><br>
+🛡️ Shield: <span id="sh">50</span><br>
+🧱 Materials: <span id="mat">10</span><br>
+🩹 Medkits: <span id="med">2</span>
+</div>
+
+<div id="right">
+<b id="gun">ASSAULT RIFLE</b><br>
+Ammo: <span id="ammo">30</span><br>
+Players left: <span id="players">10</span><br>
+Storm: <span id="storm">SAFE</span>
+</div>
+
+<div id="help">
+WASD Move | Mouse Aim | Click Shoot | 1 Rifle | 2 Shotgun | 3 SMG | Q Build | E Heal | R Reload
+</div>
+
+<div id="overlay">
+<div class="card">
+<h1>LAKESIDE<br>ROYALE</h1>
+<p>DROP INTO THE ISLAND</p>
+<p>Find weapons, eliminate opponents, build cover and survive the storm.</p>
+<button id="drop">DROP IN</button>
+</div>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+let W=innerWidth,H=innerHeight;
+canvas.width=W;
+canvas.height=H;
+
+const world={w:2200,h:1600};
+
+let player;
+let bots=[];
+let bullets=[];
+let walls=[];
+let loot=[];
+let running=false;
+let keys={};
+let mouse={x:W/2,y:H/2};
+let camera={x:0,y:0};
+let frame=0;
+let materials=10;
+let medkits=2;
+let storm=0;
+let reload=0;
+let lastShot=0;
+
+const weapons=[
+{name:"ASSAULT RIFLE",damage:20,mag:30,ammo:30,rate:10,pellets:1,speed:13},
+{name:"SHOTGUN",damage:12,mag:5,ammo:5,rate:40,pellets:7,speed:11},
+{name:"SMG",damage:10,mag:40,ammo:40,rate:4,pellets:1,speed:14}
+];
+
+let current=0;
+let gun=weapons[0];
+
+function resize(){
+ W=innerWidth;H=innerHeight;
+ canvas.width=W;canvas.height=H;
+}
+window.addEventListener("resize",resize);
+
+function startGame(){
+ player={
+ x:world.w/2,y:world.h/2,
+ health:100,shield:50,speed:4
+ };
+
+ bots=[];
+ bullets=[];
+ walls=[];
+ loot=[];
+ frame=0;
+ storm=0;
+ materials=10;
+ medkits=2;
+ current=0;
+ gun=weapons[0];
+ reload=0;
+ lastShot=0;
+
+ for(let i=0;i<9;i++){
+ bots.push({
+ x:Math.random()*1900+150,
+ y:Math.random()*1300+150,
+ health:100,
+ shield:Math.random()*40,
+ alive:true,
+ speed:1.3+Math.random(),
+ cooldown:Math.random()*100
+ });
+ }
+
+ for(let i=0;i<35;i++){
+ loot.push({
+ x:Math.random()*2100+50,
+ y:Math.random()*1500+50,
+ type:["shield","heal","ammo","build"][i%4]
+ });
+ }
+
+ document.getElementById("overlay").style.display="none";
+ running=true;
+ gameLoop();
+}
+
+document.getElementById("drop").addEventListener("click",startGame);
+
+document.addEventListener("keydown",e=>{
+ keys[e.key.toLowerCase()]=true;
+
+ if(!running)return;
+
+ if(e.key==="1")switchWeapon(0);
+ if(e.key==="2")switchWeapon(1);
+ if(e.key==="3")switchWeapon(2);
+
+ if(e.key.toLowerCase()==="q")build();
+ if(e.key.toLowerCase()==="e")heal();
+ if(e.key.toLowerCase()==="r")reloadGun();
+});
+
+document.addEventListener("keyup",e=>{
+ keys[e.key.toLowerCase()]=false;
+});
+
+canvas.addEventListener("mousemove",e=>{
+ mouse.x=e.clientX;
+ mouse.y=e.clientY;
+});
+
+canvas.addEventListener("mousedown",e=>{
+ if(e.button===0)shoot();
+});
+
+function switchWeapon(i){
+ current=i;
+ gun=weapons[i];
+ reload=0;
+}
+
+function reloadGun(){
+ if(reload===0&&gun.ammo<gun.mag)reload=60;
+}
+
+function shoot(){
+ if(!running||reload>0)return;
+
+ if(frame-lastShot<gun.rate)return;
+
+ if(gun.ammo<=0){
+ reloadGun();
+ return;
+ }
+
+ lastShot=frame;
+ gun.ammo--;
+
+ let angle=Math.atan2(
+ mouse.y+camera.y-player.y,
+ mouse.x+camera.x-player.x
+ );
+
+ for(let i=0;i<gun.pellets;i++){
+ let spread=(Math.random()-.5)*(gun.pellets>1?.45:.04);
+
+ bullets.push({
+ x:player.x,y:player.y,
+ vx:Math.cos(angle+spread)*gun.speed,
+ vy:Math.sin(angle+spread)*gun.speed,
+ damage:gun.damage,
+ owner:"player",
+ life:70
+ });
+ }
+}
+
+function build(){
+ if(materials<=0)return;
+
+ let angle=Math.atan2(
+ mouse.y+camera.y-player.y,
+ mouse.x+camera.x-player.x
+ );
+
+ walls.push({
+ x:player.x+Math.cos(angle)*65,
+ y:player.y+Math.sin(angle)*65,
+ health:150
+ });
+
+ materials--;
+}
+
+function heal(){
+ if(medkits>0&&player.health<100){
+ player.health=Math.min(100,player.health+40);
+ medkits--;
+ }
+}
+
+function damage(target,amount){
+ let remaining=amount;
+
+ if(target.shield>0){
+ let used=Math.min(target.shield,remaining);
+ target.shield-=used;
+ remaining-=used;
+ }
+
+ target.health-=remaining;
+}
+
+function update(){
+ if(!running)return;
+
+ frame++;
+
+ let dx=(keys.d?1:0)-(keys.a?1:0);
+ let dy=(keys.s?1:0)-(keys.w?1:0);
+ let length=Math.hypot(dx,dy)||1;
+
+ player.x+=dx/length*player.speed;
+ player.y+=dy/length*player.speed;
+
+ player.x=Math.max(15,Math.min(world.w-15,player.x));
+ player.y=Math.max(15,Math.min(world.h-15,player.y));
+
+ camera.x=Math.max(0,Math.min(world.w-W,player.x-W/2));
+ camera.y=Math.max(0,Math.min(world.h-H,player.y-H/2));
+
+ if(reload>0){
+ reload--;
+ if(reload===0){
+ gun.ammo=gun.mag;
+ }
+ }
+
+ storm=Math.min(1,storm+0.00004);
+
+ let radius=1200-storm*850;
+ let cx=world.w/2,cy=world.h/2;
+
+ if(Math.hypot(player.x-cx,player.y-cy)>radius&&frame%30===0){
+ damage(player,4);
+ }
+
+ bots.forEach(bot=>{
+ if(!bot.alive)return;
+
+ let angle=Math.atan2(player.y-bot.y,player.x-bot.x);
+ let d=Math.hypot(player.x-bot.x,player.y-bot.y);
+
+ if(d>100){
+ bot.x+=Math.cos(angle)*bot.speed;
+ bot.y+=Math.sin(angle)*bot.speed;
+ }
+
+ bot.cooldown--;
+
+ if(d<500&&bot.cooldown<=0){
+ bullets.push({
+ x:bot.x,y:bot.y,
+ vx:Math.cos(angle)*6,
+ vy:Math.sin(angle)*6,
+ damage:7,
+ owner:"bot",
+ life:90
+ });
+ bot.cooldown=85;
+ }
+
+ if(Math.hypot(bot.x-cx,bot.y-cy)>radius&&frame%45===0){
+ bot.health-=3;
+ }
+
+ if(bot.health<=0)bot.alive=false;
+ });
+
+ bullets.forEach(b=>{
+ b.x+=b.vx;
+ b.y+=b.vy;
+ b.life--;
+
+ if(b.owner==="player"){
+ bots.forEach(bot=>{
+ if(!bot.alive)return;
+
+ if(Math.hypot(b.x-bot.x,b.y-bot.y)<20){
+ damage(bot,b.damage);
+ b.life=0;
+ if(bot.health<=0)bot.alive=false;
+ }
+ });
+ }else{
+ if(Math.hypot(b.x-player.x,b.y-player.y)<20){
+ damage(player,b.damage);
+ b.life=0;
+ }
+ }
+
+ walls.forEach(w=>{
+ if(Math.abs(b.x-w.x)<32&&Math.abs(b.y-w.y)<12){
+ w.health-=b.damage;
+ b.life=0;
+ }
+ });
+ });
+
+ bullets=bullets.filter(b=>b.life>0);
+ walls=walls.filter(w=>w.health>0);
+
+ loot.forEach(item=>{
+ if(Math.hypot(player.x-item.x,player.y-item.y)<28){
+ if(item.type==="shield")player.shield=Math.min(100,player.shield+25);
+ if(item.type==="heal")medkits++;
+ if(item.type==="ammo")weapons.forEach(w=>w.ammo+=10);
+ if(item.type==="build")materials+=3;
+ item.collected=true;
+ }
+ });
+
+ loot=loot.filter(l=>!l.collected);
+
+ updateHUD();
+
+ if(player.health<=0){
+ endGame(false);
+ }
+
+ if(bots.every(b=>!b.alive)){
+ endGame(true);
+ }
+}
+
+function updateHUD(){
+ document.getElementById("hp").textContent=Math.max(0,Math.ceil(player.health));
+ document.getElementById("sh").textContent=Math.max(0,Math.ceil(player.shield));
+ document.getElementById("mat").textContent=materials;
+ document.getElementById("med").textContent=medkits;
+ document.getElementById("gun").textContent=gun.name;
+ document.getElementById("ammo").textContent=gun.ammo+(reload>0?" RELOADING":"");
+ document.getElementById("players").textContent=bots.filter(b=>b.alive).length+1;
+ document.getElementById("storm").textContent=storm>.2?"CLOSING":"SAFE";
+}
+
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ ctx.save();
+ ctx.translate(-camera.x,-camera.y);
+
+ // Island
+ ctx.fillStyle="#4d875d";
+ ctx.fillRect(0,0,world.w,world.h);
+
+ // Lake
+ ctx.fillStyle="#2386a8";
+ ctx.beginPath();
+ ctx.ellipse(400,400,300,190,-.3,0,Math.PI*2);
+ ctx.fill();
+
+ // Beach
+ ctx.fillStyle="#d7c18a";
+ ctx.fillRect(850,220,400,180);
+
+ // Houses
+ for(let i=0;i<9;i++){
+ let x=250+(i%3)*650;
+ let y=750+Math.floor(i/3)*250;
+
+ ctx.fillStyle="#687b86";
+ ctx.fillRect(x,y,115,90);
+
+ ctx.fillStyle="#34495e";
+ ctx.fillRect(x+10,y+10,95,70);
+ }
+
+ // Trees
+ for(let i=0;i<120;i++){
+ let x=(i*173)%world.w;
+ let y=(i*293)%world.h;
+
+ ctx.fillStyle="#245b42";
+ ctx.beginPath();
+ ctx.arc(x,y,15,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="#367b4e";
+ ctx.beginPath();
+ ctx.arc(x-4,y-5,10,0,Math.PI*2);
+ ctx.fill();
+ }
+
+ // Storm
+ let radius=1200-storm*850;
+
+ ctx.fillStyle="#7136bb33";
+ ctx.beginPath();
+ ctx.rect(0,0,world.w,world.h);
+ ctx.arc(world.w/2,world.h/2,radius,0,Math.PI*2,true);
+ ctx.fill("evenodd");
+
+ ctx.strokeStyle="#c4b5fd";
+ ctx.lineWidth=5;
+ ctx.beginPath();
+ ctx.arc(world.w/2,world.h/2,radius,0,Math.PI*2);
+ ctx.stroke();
+
+ // Loot
+ loot.forEach(l=>{
+ ctx.fillStyle={
+ shield:"#38bdf8",
+ heal:"#fb7185",
+ ammo:"#facc15",
+ build:"#ddd"
+ }[l.type];
+
+ ctx.fillRect(l.x-10,l.y-10,20,20);
+ });
+
+ // Builds
+ walls.forEach(w=>{
+ ctx.fillStyle="#a8794e";
+ ctx.fillRect(w.x-32,w.y-12,64,24);
+ ctx.strokeStyle="#654321";
+ ctx.strokeRect(w.x-32,w.y-12,64,24);
+ });
+
+ // Bots
+ bots.forEach(b=>{
+ if(!b.alive)return;
+
+ ctx.fillStyle="#ef4444";
+ ctx.beginPath();
+ ctx.arc(b.x,b.y,15,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.fillStyle="white";
+ ctx.fillRect(b.x-12,b.y-24,24,4);
+
+ ctx.fillStyle="#ef4444";
+ ctx.fillRect(b.x-12,b.y-24,24*Math.max(0,b.health)/100,4);
+ });
+
+ // Bullets
+ bullets.forEach(b=>{
+ ctx.fillStyle=b.owner==="player"?"#fde047":"#fca5a5";
+ ctx.beginPath();
+ ctx.arc(b.x,b.y,4,0,Math.PI*2);
+ ctx.fill();
+ });
+
+ // Player
+ ctx.fillStyle="#22c55e";
+ ctx.beginPath();
+ ctx.arc(player.x,player.y,16,0,Math.PI*2);
+ ctx.fill();
+
+ let angle=Math.atan2(mouse.y+camera.y-player.y,mouse.x+camera.x-player.x);
+
+ ctx.strokeStyle="white";
+ ctx.lineWidth=5;
+ ctx.beginPath();
+ ctx.moveTo(player.x,player.y);
+ ctx.lineTo(player.x+Math.cos(angle)*28,player.y+Math.sin(angle)*28);
+ ctx.stroke();
+
+ ctx.restore();
+}
+
+function endGame(win){
+ if(!running)return;
+ running=false;
+
+ document.getElementById("overlay").style.display="flex";
+
+ document.querySelector(".card").innerHTML=`
+ <h1>${win?"VICTORY ROYALE":"GAME OVER"}</h1>
+ <p>${win?"YOU ARE THE LAST PLAYER STANDING!":"YOU WERE ELIMINATED!"}</p>
+ <button id="again">PLAY AGAIN</button>
+ `;
+
+ document.getElementById("again").addEventListener("click",startGame);
+}
+
+function gameLoop(){
+ if(!running)return;
+ update();
+ draw();
+ requestAnimationFrame(gameLoop);
+}
+
+</script>
+</body>
+</html>
